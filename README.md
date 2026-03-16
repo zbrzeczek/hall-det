@@ -11,6 +11,13 @@ This repository contains a minimal implementation of **skip-gram word2vec with n
 - **Loss**: binary cross-entropy for positive and negative examples.
 - **Gradients and updates**: analytical gradients for the embeddings and SGD parameter updates.
 
+### Requirements
+- Python 3.8+
+- NumPy
+You can install the Python dependencies with:
+```bash
+pip install -r requirements.txt
+
 ### How to run
 
 From the project root:
