@@ -17,7 +17,7 @@ This repository contains a minimal implementation of **skip-gram word2vec with n
 You can install the Python dependencies with:
 ```bash
 pip install -r requirements.txt
-
+```
 ### How to run
 
 From the project root:
