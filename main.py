@@ -2,11 +2,11 @@ import numpy as np
 import re
 import random
 
-VOCAB_SIZE = 40000
 EMBEDDINGS = 100
 NEGATIVE_SAMPLES = 3
 WINDOW_SIZE = 2
 EPOCHS = 30
+LEARNING_RATE = 0.02
 
 def sigmoid(x):
     return 1 / (1 + np.exp(-x))
@@ -17,11 +17,11 @@ def binary_cross_entropy(y_true, y_pred):
     y_pred = np.clip(y_pred, eps, 1 - eps)
     return -(y_true * np.log(y_pred) + (1 - y_true) * np.log(1 - y_pred))
 
-def get_neg_samples(target_word, vocab_size, negative_sam = 3):
+def get_neg_samples(target_word_id, vocab_size, negative_samples = 3):
     samples = []
-    while len(samples) < negative_sam:
+    while len(samples) < negative_samples:
         word = np.random.randint(0, vocab_size)
-        if word != target_word:
+        if word != target_word_id:
             samples.append(word)
 
     return samples
@@ -55,34 +55,75 @@ def make_pairs(corpus, window_size = 2):
 
     return pairs
 
-def cosine_similiarity(x, y):
-    return np.dot(x, y) / (np.linalg.norm(x) * np.linalg.norm(y))
+def cosine_similarity(x, y):
+    base = np.linalg.norm(x) * np.linalg.norm(y)
+    if base == 0:
+        return 0.0
+    return np.dot(x, y) / base
 
 def read_file(name):
     # function to read the text files
     try:
         with open(name, "r") as f:
             return f.read()
-    except:
+    except Exception as e:
+        print(f"Error reading {name}: {e}")
         return ""
 
 
-def most_similar(word, wti, itw, top=5):
-    if word not in wti:
+def most_similar(word, W_in, word_to_id, id_to_word, top=5):
+    if word not in word_to_id:
         return []
     
-    wid = wti[word]
-    vec = W_in[wid]
-    sim = []
+    word_id = word_to_id[word]
+    vec = W_in[word_id]
+    similarities = []
 
-    for i in range(len(wti)):
-        if i == wid:
+    for i in range(len(word_to_id)):
+        if i == word_id:
             continue
-        sim.append((itw[i], cosine_similiarity(vec, W_in[i])))
+        similarities.append((id_to_word[i], cosine_similarity(vec, W_in[i])))
 
-    sim.sort(key=lambda x: -x[1])
-    return sim[:top]
+    similarities.sort(key=lambda x: -x[1])
+    return similarities[:top]
 
+
+def train(W_in, W_out, pairs, vocab_size, negative_samples, learning_rate):
+    for epoch in range(EPOCHS):
+        epoch_loss = 0.0
+        print(f"epoch : {epoch}")
+        random.shuffle(pairs)
+
+        # 3/4 are "fake pairs" - negative sampling, so the model has the example of bas as well
+        for center, context in pairs:
+            # already it has label ((center, context), 1)
+            training_pairs = [((center, context), 1)]
+
+            for neg in get_neg_samples(context, vocab_size, negative_samples): # here idk if context or center
+                training_pairs.append(((center, neg), 0))
+
+            for (center_id, context_id), label in training_pairs:
+                v_center  = W_in[center_id]
+                v_context  = W_out[context_id]
+
+                score = np.dot(v_center, v_context)
+                pred = sigmoid(score) # tutaj zrobione z liczb probability czyli skala 0-1
+                loss = binary_cross_entropy(label, pred)
+
+                error = pred - label
+                # gradient descent
+                grad_center = error * v_context
+                grad_context = error * v_center
+
+                W_in[center_id] -= learning_rate * grad_center
+                W_out[context_id] -= learning_rate * grad_context
+
+                epoch_loss += loss
+
+        avg_loss = epoch_loss / (len(pairs) * (1 + negative_samples))
+        print(f"Epoch {epoch + 1}/{EPOCHS}, avg loss: {avg_loss:.4f}")
+
+    return W_in, W_out
 
 
 sample_text = """
@@ -106,46 +147,15 @@ if __name__ == "__main__":
     W_in = np.random.randn(V, EMBEDDINGS) * 0.1
     W_out = np.random.randn(V, EMBEDDINGS)  * 0.1
 
-    loss_val = 0.0
-    learning_rate = 0.02
-
-    for epoch in range(EPOCHS):
-        print(f"epoch : {epoch}")
-        random.shuffle(pairs)
-
-        # 3/4 are "fake pairs" - negative sampling, so the model has the example of bas as well
-        for center, context in pairs:
-            # already it has label ((center, context), 1)
-            training_pairs = [((center, context), 1)]
-
-            for neg in get_neg_samples(center, V, NEGATIVE_SAMPLES): # here idk if context or center
-                training_pairs.append(((center, neg), 0))
-
-            for pair, label in training_pairs:
-                center_id = pair[0]
-                context_id = pair[1]
-                v_center  = W_in[center_id]
-                v_context  = W_out[context_id]
-
-                score = np.dot(v_center, v_context)
-                pred = sigmoid(score) # tutaj zrobione z liczb probability czyli skala 0-1
-                loss = binary_cross_entropy(label, pred)
-
-                error = pred - label
-                # gradient descent
-                grad_center = error * v_context
-                grad_context = error * v_center
-
-                W_in[center_id] -= learning_rate * grad_center
-                W_out[context_id] -= learning_rate * grad_context
-
-                loss_val += loss
-
-
-    
+    W_in_trained, W_out_trained = train(W_in, W_out, pairs, V, NEGATIVE_SAMPLES, LEARNING_RATE)
 
 
     word = input("give a word to give most similar: \n")
-    print(most_similar(word, wti, itw))
+    if word not in wti:
+        print(f"Word {word} not found in vocabulary")
+        exit()
 
-
+    results = most_similar(word, W_in_trained, wti, itw)
+    print(f"Most similar words to {word}:")
+    for rank, (w, p) in enumerate(results, start=1):
+        print(f"{rank:2d}. {w:<15}  similarity = {p:.4f}")
